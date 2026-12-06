@@ -171,23 +171,112 @@ var sel=document.querySelector('select[name="clang"]');if(sel)sel.selectedIndex=
 document.querySelectorAll(".langs button").forEach(function(b){b.addEventListener("click",function(){setLang(b.dataset.l);});});
 setLang(lang);
 var GOOGLE_REVIEW_URL="";
+var REVIEW_API_URL = "https://script.google.com/macros/s/AKfycbxxj_5C4F19jEYkQWK8BtDP_-cUEe4-2dtsXv0bPb74jigAG1p8OxhHtzmZ9uzzMOfU_A/exec";
 var gb=document.getElementById("gBtn");
 if(GOOGLE_REVIEW_URL.indexOf("https://")===0){gb.href=GOOGLE_REVIEW_URL;gb.hidden=false;}
-var REVIEWS=[]; /* approved reviews: {name:"",rating:5,text:""} */
-function stars5(n){return "★★★★★".slice(0,n)+"☆☆☆☆☆".slice(0,5-n);}
-function renderReviews(){
-if(!REVIEWS.length)return;
-var box=document.getElementById("revList");box.textContent="";
-var sum=0;REVIEWS.forEach(function(r){sum+=r.rating;});
-var h=document.createElement("p");h.style.cssText="margin:0 0 12px;font-weight:700";
-h.textContent=(sum/REVIEWS.length).toFixed(1)+" ★  ("+REVIEWS.length+")";box.appendChild(h);
-REVIEWS.forEach(function(r){
-var d=document.createElement("div");d.style.cssText="border-top:1px solid var(--line);padding:10px 0";
-var s=document.createElement("div");s.style.color="#e8a800";s.textContent=stars5(r.rating);
-var t=document.createElement("p");t.style.margin="4px 0";t.textContent=r.text;
-var n=document.createElement("div");n.className="note";n.textContent="— "+r.name;
-d.appendChild(s);d.appendChild(t);d.appendChild(n);box.appendChild(d);});
+
+var REVIEWS = [];
+
+function stars5(n) {
+  return "★★★★★".slice(0, n) + "☆☆☆☆☆".slice(0, 5 - n);
 }
+
+function renderReviews() {
+  if (!REVIEWS.length) return;
+
+  var box = document.getElementById("revList");
+  box.textContent = "";
+
+  var sum = 0;
+  REVIEWS.forEach(function(r) {
+    sum += r.rating;
+  });
+
+  var h = document.createElement("p");
+  h.style.cssText = "margin:0 0 12px;font-weight:700";
+  h.textContent = (sum / REVIEWS.length).toFixed(1) +
+    " ★ (" + REVIEWS.length + ")";
+  box.appendChild(h);
+
+  REVIEWS.forEach(function(r) {
+    var d = document.createElement("div");
+    d.style.cssText = "border-top:1px solid var(--line);padding:10px 0";
+
+    var s = document.createElement("div");
+    s.style.color = "#e8a800";
+    s.textContent = stars5(r.rating);
+
+    var t = document.createElement("p");
+    t.style.margin = "4px 0";
+    t.textContent = r.text;
+
+    var n = document.createElement("div");
+    n.className = "note";
+    n.textContent = "— " + r.name;
+
+    d.appendChild(s);
+    d.appendChild(t);
+    d.appendChild(n);
+    box.appendChild(d);
+  });
+}
+
+
+// Load only doctor-approved reviews.
+window.receiveApprovedReviews = function(data) {
+  if (!Array.isArray(data)) return;
+
+  REVIEWS = data;
+  renderReviews();
+};
+
+// Automatically fetch approved reviews.
+function loadApprovedReviews() {
+
+  // Remove previous request script.
+  var oldScript = document.getElementById("reviewLoader");
+
+  if (oldScript) {
+    oldScript.remove();
+  }
+
+  var script = document.createElement("script");
+
+  script.id = "reviewLoader";
+  script.async = true;
+
+  // Timestamp prevents cached responses.
+  script.src = REVIEW_API_URL +
+    "?callback=receiveApprovedReviews&t=" +
+    Date.now();
+
+  script.onerror = function() {
+    console.log("Could not load approved reviews.");
+  };
+
+  document.head.appendChild(script);
+}
+
+// Load immediately when website opens.
+loadApprovedReviews();
+
+// Check for new reviews every 10 seconds.
+setInterval(loadApprovedReviews, 10000);
+
+// Check again when visitor returns to the tab.
+document.addEventListener("visibilitychange", function() {
+  if (!document.hidden) {
+    loadApprovedReviews();
+  }
+});
+
+var reviewScript = document.createElement("script");
+reviewScript.src = REVIEW_API_URL +
+  "?callback=receiveApprovedReviews";
+reviewScript.onerror = function() {
+  console.log("Could not load approved reviews.");
+};
+document.head.appendChild(reviewScript);
 renderReviews();
 function wa(msg){window.open("https://wa.me/"+NUM+"?text="+encodeURIComponent(msg),"_blank");}
 document.getElementById("bookForm").addEventListener("submit",function(e){
@@ -195,10 +284,34 @@ e.preventDefault();var f=new FormData(e.target);
 wa("New appointment request\nName: "+f.get("name")+"\nPhone: "+f.get("phone")+"\nType: "+f.get("type")+"\nMode: "+f.get("mode")+"\nDate: "+f.get("date")+"\nTime: "+f.get("time")+"\nPreferred language: "+f.get("clang")+"\nConcern: "+(f.get("concern")||"-"));});
 var rating=0,stars=document.querySelectorAll("#stars span");
 stars.forEach(function(s,i){s.addEventListener("click",function(){rating=i+1;stars.forEach(function(x,j){x.classList.toggle("on",j<rating);});});});
-document.getElementById("revForm").addEventListener("submit",function(e){
-e.preventDefault();if(!rating){alert(T[lang].alert);return;}
-var f=new FormData(e.target);
-wa("New patient review\nName: "+f.get("name")+"\nRating: "+rating+"/5\nReview: "+f.get("text"));});
+
+document.getElementById("revForm").addEventListener("submit", function(e) {
+  e.preventDefault();
+
+  if (!rating) {
+    alert(T[lang].alert);
+    return;
+  }
+
+  var f = new FormData(e.target);
+
+  var name = String(f.get("name")).trim().slice(0, 100);
+  var review = String(f.get("text")).trim().slice(0, 500);
+
+  var approvalUrl = REVIEW_API_URL +
+    "?mode=approve" +
+    "&name=" + encodeURIComponent(name) +
+    "&rating=" + rating +
+    "&review=" + encodeURIComponent(review);
+
+  wa(
+    "New patient review\n" +
+    "Name: " + name +
+    "\nRating: " + rating + "/5" +
+    "\nReview: " + review +
+    "\n\nApprove and publish this review:\n" + approvalUrl
+  );
+});
 </script>
 </body>
 </html>
